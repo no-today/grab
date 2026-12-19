@@ -1,0 +1,21 @@
+# grab settings: one "name = value" per line, named after the long options.
+# Options on the command line win over these. Run grab --help for all of them.
+
+# Where downloads go.
+output = ~/Downloads
+
+# Subtitles to save with every video, and keep them inside the MP4.
+subs = zh,en
+embed-subs = true
+
+# Use the sign-in of your browser (Bilibili subtitles and above 480P, member videos, fewer bot checks).
+# Off by default: remove the # below to turn it on.
+# macOS asks once to let grab read "Chrome Safe Storage": choose Always Allow.
+# Pick a profile with Tab: grab --cookies-from-browser <Tab>
+# cookies-from-browser = chrome
+
+# Picture quality: high, medium or low, picked from what each video offers.
+# Or a number: 1080 means 1080p or the closest below (portrait videos count by their short side).
+quality = high
+
+# proxy = http://127.0.0.1:7897

@@ -1,0 +1,4 @@
+bin/
+*.part*
+docs/research/
+.DS_Store

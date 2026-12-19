@@ -1,0 +1,25 @@
+# 每次推送到 main 和每个 PR 都运行 make check。
+# macOS 覆盖 WebKit 与 Vision，Linux 保证其余部分不依赖 macOS。
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make check
