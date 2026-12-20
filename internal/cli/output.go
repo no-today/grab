@@ -40,6 +40,7 @@ func printInfo(w io.Writer, m *media.Media) {
 		quality += helpText("（这次没给出全部画质，可稍后重试）", " (not all levels were offered this time, retry later)")
 	}
 	row(helpText("画质", "Quality"), quality)
+	printFormats(w, m.Formats)
 	if len(m.Images) > 0 {
 		row(helpText("图片", "Images"), fmt.Sprint(len(m.Images)))
 	}
@@ -114,6 +115,51 @@ func qualities(formats []media.Format) string {
 		labels = append(labels, fmt.Sprintf("%dp", h))
 	}
 	return strings.Join(labels, helpText("、", ", "))
+}
+
+// maxFormatRows 以内才逐条列出格式；格式很多的站点只显示画质摘要。
+const maxFormatRows = 8
+
+// printFormats 逐条列出「ID 分辨率 帧率 码率 编码」，ID 可直接用于 -f。
+// 只在有 2 条以上且带分辨率的格式时显示。
+func printFormats(w io.Writer, formats []media.Format) {
+	if len(formats) < 2 || len(formats) > maxFormatRows {
+		return
+	}
+	known := false
+	for _, f := range formats {
+		known = known || f.Height > 0
+	}
+	if !known {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, f := range formats {
+		res := ""
+		if f.Height > 0 {
+			res = fmt.Sprintf("%dx%d", f.Width, f.Height)
+		}
+		fps := ""
+		if f.FPS > 0 {
+			fps = fmt.Sprintf("%gfps", f.FPS)
+		}
+		rate := ""
+		if f.Bitrate > 0 {
+			rate = fmt.Sprintf("%.1fMbps", float64(f.Bitrate)/1e6)
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", f.ID, res, fps, rate, strings.Join(nonEmpty(f.VCodec, f.ACodec), "+"))
+	}
+	tw.Flush()
+}
+
+func nonEmpty(xs ...string) []string {
+	var out []string
+	for _, x := range xs {
+		if x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func humanBytes(n int64) string {

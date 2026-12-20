@@ -48,6 +48,14 @@ func (f *ffmpeg) remux(ctx context.Context, url string, header map[string]string
 		}
 		args = append(args, "-headers", b.String())
 	}
+	// 网络抖动（连接被中途断开、分片读到一半 EOF）时由 ffmpeg 在输入端重连并从断点续读该分片，
+	// 避免整条转存失败。不可加 reconnect_at_eof：它会在每个分片正常结束时也重连，HLS 下直接卡死。
+	if strings.HasPrefix(url, "http") { // reconnect 选项只属于 http 协议，本地清单不认
+		args = append(args,
+			"-reconnect", "1", "-reconnect_streamed", "1",
+			"-reconnect_on_network_error", "1", "-reconnect_on_http_error", "5xx",
+			"-reconnect_delay_max", "10", "-rw_timeout", "30000000")
+	}
 	args = append(args, "-i", url, "-c", "copy", "-movflags", "+faststart", out)
 	return f.runReporting(ctx, dur, report, args...)
 }

@@ -107,6 +107,7 @@ func fromPage(ctx context.Context, env *extractor.Env, base *url.URL, page strin
 		add(raw)
 	}
 	if len(m.Formats) > 0 {
+		m.Formats = enrichHLS(ctx, env, m)
 		return m, nil
 	}
 	for _, tag := range scrape.Tags(page, "iframe") {
@@ -208,4 +209,105 @@ func first(xs ...string) string {
 		}
 	}
 	return ""
+}
+
+var (
+	attrRe = regexp.MustCompile(`([A-Z0-9-]+)=("[^"]*"|[^,]*)`)
+	resRe  = regexp.MustCompile(`^(\d+)x(\d+)$`)
+)
+
+// enrichHLS 读取各 m3u8 清单，把 RESOLUTION、BANDWIDTH、FRAME-RATE、CODECS 写入格式。
+// 主清单含多档时展开为每档一条；读取失败的格式原样保留。
+func enrichHLS(ctx context.Context, env *extractor.Env, m *media.Media) []media.Format {
+	var out []media.Format
+	for _, f := range m.Formats {
+		if f.Protocol != media.HLS {
+			out = append(out, f)
+			continue
+		}
+		vs := variants(ctx, env, f.URL, m.Headers)
+		switch len(vs) {
+		case 0:
+			out = append(out, f)
+		case 1:
+			v := vs[0]
+			v.ID, v.URL = f.ID, f.URL // 保留主清单地址，下载时由 ffmpeg 选流
+			out = append(out, v)
+		default:
+			for i, v := range vs {
+				v.ID = f.ID + "-" + strconv.Itoa(i)
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+func variants(ctx context.Context, env *extractor.Env, raw string, hdr map[string]string) []media.Format {
+	base, err := url.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	h := map[string]string{"Accept": "*/*"}
+	for k, v := range hdr {
+		h[k] = v
+	}
+	resp, err := env.HTTP.Send(ctx, httpx.Req{URL: raw, Header: h})
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil
+	}
+	var out []media.Format
+	lines := strings.Split(string(body), "\n")
+	for i, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		rest, ok := strings.CutPrefix(ln, "#EXT-X-STREAM-INF:")
+		if !ok {
+			continue
+		}
+		f := media.Format{Kind: media.AV, Protocol: media.HLS, Ext: "mp4"}
+		for _, a := range attrRe.FindAllStringSubmatch(rest, -1) {
+			v := strings.Trim(a[2], `"`)
+			switch a[1] {
+			case "RESOLUTION":
+				if r := resRe.FindStringSubmatch(v); r != nil {
+					f.Width, _ = strconv.Atoi(r[1])
+					f.Height, _ = strconv.Atoi(r[2])
+				}
+			case "BANDWIDTH":
+				if f.Bitrate == 0 {
+					f.Bitrate, _ = strconv.Atoi(v)
+				}
+			case "AVERAGE-BANDWIDTH":
+				f.Bitrate, _ = strconv.Atoi(v)
+			case "FRAME-RATE":
+				f.FPS, _ = strconv.ParseFloat(v, 64)
+			case "CODECS":
+				for _, c := range strings.Split(v, ",") {
+					c = strings.TrimSpace(c)
+					if strings.HasPrefix(c, "mp4a") {
+						f.ACodec = c
+					} else if c != "" {
+						f.VCodec = c
+					}
+				}
+			}
+		}
+		for _, nx := range lines[i+1:] {
+			nx = strings.TrimSpace(nx)
+			if nx == "" || strings.HasPrefix(nx, "#") {
+				continue
+			}
+			f.URL = scrape.Resolve(base, nx)
+			break
+		}
+		if f.URL != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
