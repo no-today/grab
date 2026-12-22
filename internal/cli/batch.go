@@ -122,10 +122,21 @@ func (r *runner) process(ctx context.Context, env extractor.Env, raw string, m *
 			return rec, err
 		}
 		r.bar.note("%s", helpText("下载地址被拒（HTTP 403），正在重新获取", "download link refused (HTTP 403), getting a new one"))
-		if m, err = r.open(ctx, env, raw); err != nil {
+		if m, err = r.renew(ctx, env, raw, renewed+1 == linkRenewals); err != nil {
 			return nil, err
 		}
 	}
+}
+
+// renew 重新解析链接。最后一次改用后备工具，换一种客户端身份取地址；没有后备或它失败时仍用原解析器。
+func (r *runner) renew(ctx context.Context, env extractor.Env, raw string, last bool) (*media.Media, error) {
+	if last && env.Backup != nil {
+		if m, err := r.reg.Backup(ctx, env, raw); err == nil {
+			r.bar.via(m)
+			return m, nil
+		}
+	}
+	return r.open(ctx, env, raw)
 }
 
 func (r *runner) open(ctx context.Context, env extractor.Env, raw string) (*media.Media, error) {
@@ -136,7 +147,9 @@ func (r *runner) open(ctx context.Context, env extractor.Env, raw string) (*medi
 			return r.local(ctx, raw)
 		}
 	}
-	return r.reg.Extract(ctx, env, raw)
+	m, err := r.reg.Extract(ctx, env, raw)
+	r.bar.via(m)
+	return m, err
 }
 
 // readURLs 展开参数中的 "-"：从 in 逐行读取链接，忽略空行与 # 注释。

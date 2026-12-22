@@ -56,6 +56,7 @@ For the command alone, run `go install github.com/no-today/grab/cmd/grab@latest`
 | FFmpeg | joining video and audio, frames, speech to text |
 | whisper.cpp | videos without subtitles; the first run downloads a 550 MB model |
 | bun, deno or node | some YouTube videos, including members-only and age-restricted ones |
+| yt-dlp (optional) | a backup when grab cannot read a link itself, and over a thousand more sites |
 
 ## Sites
 
@@ -66,7 +67,7 @@ For the command alone, run `go install github.com/no-today/grab/cmd/grab@latest`
 | Douyin | macOS only; sometimes offers just one 1080p level, and grab warns you |
 | TikTok | blocked in some regions |
 | X | public posts only |
-| Other pages | best effort |
+| Other pages | best effort; more sites with yt-dlp installed |
 
 Live streams on TikTok, Douyin, Bilibili and X are not supported. Neither is DRM-protected video.
 
@@ -84,7 +85,7 @@ grab text ./meeting.mp4                     # a local video or recording
 
 ## Privacy
 
-grab has no account and no telemetry. Speech to text runs on your machine. grab reads your browser sign-in only when you turn on `--cookies-from-browser`. Each sign-in is then used only for requests to the site it belongs to.
+grab has no account and no telemetry. Speech to text runs on your machine. grab reads your browser sign-in only when you turn on `--cookies-from-browser`. Each sign-in is then used only for requests to the site it belongs to, and is never passed to yt-dlp.
 
 ## Use it responsibly
 

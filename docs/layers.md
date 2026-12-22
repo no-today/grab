@@ -23,7 +23,7 @@ flowchart TB
 
   subgraph infra["基础工具"]
     direction LR
-    httpx ~~~ jsrt ~~~ scrape ~~~ subtitle ~~~ matroska ~~~ browsercookie ~~~ webkit ~~~ cocoa
+    httpx ~~~ jsrt ~~~ ytdlp ~~~ scrape ~~~ subtitle ~~~ matroska ~~~ browsercookie ~~~ webkit ~~~ cocoa
   end
 
   media[("media · 数据结构与错误")]
@@ -52,7 +52,7 @@ flowchart TB
 | 包 | 允许依赖 |
 |---|---|
 | `cmd/grab` | `cli`、`sites/all`（取注册表）、`webkit`（交出主线程） |
-| `cli` | `extractor`、`download`、`transcript`、`frame`、`screen`、`browsercookie`、`subtitle`、`httpx`、`jsrt`、`webkit`、`media` |
+| `cli` | `extractor`、`download`、`transcript`、`frame`、`screen`、`browsercookie`、`subtitle`、`httpx`、`jsrt`、`webkit`、`ytdlp`、`media` |
 | `sites/*` | `extractor`、`httpx`、`jsrt`、`scrape`、`media` |
 | `extractor` | `httpx`、`jsrt`、`media` |
 | `transcript` | `download`、`asr`、`subtitle`、`media` |
@@ -62,7 +62,7 @@ flowchart TB
 | `screen` | `frame`、`ocr`、`subtitle`、`media` |
 | `ocr` | `cocoa`、`media` |
 | `webkit` | `cocoa`、`media` |
-| `httpx`、`subtitle` | `media` |
+| `httpx`、`subtitle`、`ytdlp` | `media` |
 | `media`、`scrape`、`jsrt`、`browsercookie`、`cocoa`、`matroska` | 无 |
 
 第三方库也有白名单：`golang.org/x/sync` 只在 `download`、`frame`、`matroska`、`screen`，`golang.org/x/text` 只在 `subtitle`，`spf13/cobra` 与 `spf13/pflag` 只在 `cli`，`ebitengine/purego` 只在 `webkit`、`cocoa`、`ocr`。
@@ -75,6 +75,7 @@ grab 不内嵌 JS 引擎、浏览器或识别模型，这些都调用本机程�
 |---|---|---|---|
 | ffmpeg | `download`、`frame` | 合并音视频、转存 HLS/DASH、封装字幕、转 WAV、探测本地文件、取没有索引的内嵌字幕、按时刻取帧 | 需要它的下载、`grab frame` 和读取本地文件时报 `needs_runtime` |
 | bun / deno / node | `jsrt` | YouTube 播放器解密 | 略过需要解密的 YouTube 流，没有其他流时报 `needs_runtime` |
+| yt-dlp（可选） | `ytdlp` | 自研解析失败时代为解析，不负责下载 | 没有后备，直接报原来的错误 |
 | whisper-cli | `asr` | 语音识别 | 无字幕视频的 `grab text` 报 `needs_runtime` |
 | 系统 WebKit（macOS） | `webkit` | 在真实页面里执行脚本（抖音取数） | 非 macOS 上抖音报 `needs_runtime` |
 | 系统 Vision（macOS） | `ocr` | 识别画面上的文字 | 非 macOS 上 `grab text --screen` 报 `needs_runtime` |

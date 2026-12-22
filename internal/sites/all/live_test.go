@@ -20,6 +20,7 @@ import (
 	"github.com/no-today/grab/internal/jsrt"
 	"github.com/no-today/grab/internal/media"
 	"github.com/no-today/grab/internal/webkit"
+	"github.com/no-today/grab/internal/ytdlp"
 )
 
 const (
@@ -81,29 +82,62 @@ func TestLive(t *testing.T) {
 				}
 				return
 			}
-			plan, err := download.Select(m, download.Spec{Format: s.format})
-			check(t, "select", err)
-			for _, f := range []*media.Format{plan.Video, plan.Audio} {
-				if f != nil {
-					check(t, "stream "+f.ID, probe(ctx, env.HTTP, m, f))
-				}
-			}
-			if s.subs {
-				if len(m.Subtitles) == 0 {
-					t.Fatal("no subtitles")
-				}
-				d := download.Downloader{HTTP: env.HTTP}
-				body, err := d.FetchSubtitle(ctx, m, m.Subtitles[0])
-				check(t, "subtitle", err)
-				if !strings.Contains(body, "-->") {
-					t.Error("subtitle has no cues")
-				}
-			}
+			fetchable(ctx, t, env, m, s)
 		})
 	}
 }
 
-// liveEnv 不读配置与浏览器登录状态：巡检看的是匿名用户的体验。每条样本用新的 Cookie 罐。
+// fetchable 检查选中的流与首条字幕能取到内容。
+func fetchable(ctx context.Context, t *testing.T, env extractor.Env, m *media.Media, s sample) {
+	t.Helper()
+	plan, err := download.Select(m, download.Spec{Format: s.format})
+	check(t, "select", err)
+	for _, f := range []*media.Format{plan.Video, plan.Audio} {
+		if f != nil {
+			check(t, "stream "+f.ID, probe(ctx, env.HTTP, m, f))
+		}
+	}
+	if !s.subs {
+		return
+	}
+	if len(m.Subtitles) == 0 {
+		t.Fatal("no subtitles")
+	}
+	d := download.Downloader{HTTP: env.HTTP}
+	body, err := d.FetchSubtitle(ctx, m, m.Subtitles[0])
+	check(t, "subtitle", err)
+	if !strings.Contains(body, "-->") {
+		t.Error("subtitle has no cues")
+	}
+}
+
+// TestLiveBackup 检查后备工具给出的地址与字幕能由 grab 自己取到。
+func TestLiveBackup(t *testing.T) {
+	tool := ytdlp.Detect("")
+	if tool == nil {
+		t.Skip("yt-dlp is not installed")
+	}
+	reg := Registry()
+	for _, s := range []sample{
+		{name: "YouTube", url: "https://www.youtube.com/watch?v=zjkBMFhNj_g", subs: true},
+		{name: "Dailymotion", url: "https://www.dailymotion.com/video/x5kesuj"},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), sampleTimeout)
+			defer cancel()
+			env := liveEnv(t)
+			env.Backup = tool
+			m, err := reg.Backup(ctx, env, s.url)
+			check(t, "extract", err)
+			if m.Site != s.name || m.Title == "" {
+				t.Errorf("site %q, title %q", m.Site, m.Title)
+			}
+			fetchable(ctx, t, env, m, s)
+		})
+	}
+}
+
+// liveEnv 不装后备（否则自研解析器失效会被掩盖），也不读配置与浏览器登录状态：巡检看的是匿名用户的体验。每条样本用新的 Cookie 罐。
 func liveEnv(t *testing.T) extractor.Env {
 	c, err := httpx.New(httpx.Options{})
 	if err != nil {

@@ -11,7 +11,7 @@ grab frame "链接"    # 看一张画面概览图
 grab info "链接"     # 看标题、时长、字幕和清晰度
 ```
 
-支持 YouTube、B 站、抖音、TikTok 和 X，也会尝试提取其他网页里的视频。
+支持 YouTube、B 站、抖音、TikTok 和 X，也会尝试提取其他网页里的视频。装了 yt-dlp 时，这些都不行的链接交给它解析。
 
 直接运行 `grab` 可以随时看到这四种用法。更多例子见[使用手册](usage.md)。
 
@@ -68,6 +68,7 @@ flowchart LR
 | `internal/media/` | `Media` 数据结构和错误分类，全仓共用 |
 | `internal/httpx/` | 唯一的 HTTP 客户端 |
 | `internal/jsrt/` | 调用本机 bun / deno / node 执行 JS |
+| `internal/ytdlp/` | 后备解析：调用本机 yt-dlp |
 | `internal/scrape/` | 从 JSON 和 HTML 里容错取值的小工具 |
 | `internal/webkit/` | 浏览器层：在 macOS 系统 WebKit 的页面里执行脚本 |
 | `internal/frame/` | 按时刻取画面、拼缩略图、检测画面切换 |

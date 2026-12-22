@@ -228,6 +228,7 @@ func resolveVideo(ctx context.Context, g *globals, arg, dir string, bar *progres
 		return nil, fmt.Errorf(helpText("%w: 这是播放列表，请选择其中一个视频截图", "%w: select one video from this playlist to take frames"), errUsage)
 	}
 	bar.start(m.Title)
+	bar.via(m)
 	return videoOf(env.HTTP, m, dir, bar)
 }
 

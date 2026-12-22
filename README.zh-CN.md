@@ -56,6 +56,7 @@ make install        # 或 make setup（额外写入推荐配置与 AI skill）
 | FFmpeg | 合并音视频、截图、语音识别 |
 | whisper.cpp | 没有字幕的视频，首次使用会下载 550 MB 模型 |
 | bun、deno 或 node | 部分 YouTube 视频，包括会员和年龄限制内容 |
+| yt-dlp（可选） | grab 自己解析不了时的后备，另外支持上千个站点 |
 
 ## 支持的站点
 
@@ -66,7 +67,7 @@ make install        # 或 make setup（额外写入推荐配置与 AI skill）
 | 抖音 | 仅 macOS；有时只给 1080p 一档画质，grab 会警告 |
 | TikTok | 部分地区不可用 |
 | X | 仅公开帖子 |
-| 其他网页 | 尽力而为 |
+| 其他网页 | 尽力而为；装了 yt-dlp 时支持更多站点 |
 
 不支持 TikTok、抖音、B 站和 X 的直播，也不支持 DRM 加密视频。
 
@@ -84,7 +85,7 @@ grab text ./会议.mp4                         # 本地视频或录音
 
 ## 隐私
 
-grab 没有账号，也不收集使用数据。语音识别在本机运行。只有开启 `--cookies-from-browser`，grab 才会读取浏览器里的登录状态，并且只用于请求它所属的站点。
+grab 没有账号，也不收集使用数据。语音识别在本机运行。只有开启 `--cookies-from-browser`，grab 才会读取浏览器里的登录状态，并且只用于请求它所属的站点，不会交给 yt-dlp。
 
 ## 使用边界
 

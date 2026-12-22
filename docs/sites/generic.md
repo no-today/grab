@@ -11,7 +11,7 @@
   - 媒体直链：最终 URL 的扩展名或响应 `Content-Type` 表明是媒体（见第 4 节）。
   - HTML 页面：`Content-Type` 含 `html` 或为空时，读取前 8 MiB 静态 HTML 嗅探。
 - 不支持：
-  - 由 JavaScript 动态加载、`blob:` / `data:` 地址的媒体（`scrape.Resolve` 丢弃这两类）。generic 只读静态 HTML，不使用浏览器层。
+  - 由 JavaScript 动态加载（装了 yt-dlp 时由它接手）、`blob:` / `data:` 地址的媒体（`scrape.Resolve` 丢弃这两类）。generic 只读静态 HTML，不使用浏览器层。
   - 其他 `Content-Type`（如 `application/json`、`text/plain`、`application/octet-stream` 且扩展名不识别）：返回 `unsupported`。
   - 图集、播放列表：不产出 `Images` 与 `Entries`。
   - 直播：只要页面或直链暴露 `.m3u8`，按普通 HLS 交给 ffmpeg 转存；没有直播专门逻辑。

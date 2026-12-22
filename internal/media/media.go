@@ -94,6 +94,7 @@ type Entry struct {
 // Formats、Images、Entries 至少一项非空：视频、图集、列表三种形态共用此结构。
 type Media struct {
 	Site        string    `json:"site"`
+	Via         string    `json:"via,omitempty"` // 由后备工具解析时的工具名，如 yt-dlp
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Author      string    `json:"author,omitempty"`

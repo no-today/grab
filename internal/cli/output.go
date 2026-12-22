@@ -29,6 +29,7 @@ func printInfo(w io.Writer, m *media.Media) {
 	row(helpText("标题", "Title"), m.Title)
 	row(helpText("作者", "Author"), m.Author)
 	row(helpText("平台", "Site"), m.Site)
+	row(helpText("解析", "Via"), m.Via)
 	if m.Duration > 0 {
 		row(helpText("时长", "Duration"), subtitle.Clock(m.Duration.D()))
 	}
@@ -212,6 +213,13 @@ func (p *progress) warn(format string, args ...any) {
 // note 输出一行阶段说明，如改走语音识别。
 func (p *progress) note(format string, args ...any) {
 	p.line("%s%s · %s", p.item, truncate(p.title, 40), fmt.Sprintf(format, args...))
+}
+
+// via 说明 m 由后备工具解析，m 为 nil 或来自自研解析器时不输出。
+func (p *progress) via(m *media.Media) {
+	if m != nil && m.Via != "" {
+		p.note(helpText("改用 %s 解析", "resolved with %s"), m.Via)
+	}
 }
 
 func (p *progress) line(format string, args ...any) {

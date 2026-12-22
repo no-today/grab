@@ -182,5 +182,7 @@ code is that of the first failure.
 ## Limits
 
 - macOS only: Douyin (loads the page in the system WebKit) and `text --screen` (Vision).
+- Other sites: with `yt-dlp` installed, links grab cannot read itself are resolved by it (stderr says so, `info --json` has
+  `"via":"yt-dlp"`). It runs signed out. If such a site fails with exit 3, 4 or 8 and `yt-dlp` is missing, suggest installing it.
 - TikTok may be blocked by region. Bilibili subtitles and >480p need the user signed in to
   Bilibili in Chrome and `--cookies-from-browser chrome`. X: public posts only, no subtitles, so `grab text` transcribes.

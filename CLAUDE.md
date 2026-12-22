@@ -1,5 +1,5 @@
 project: grab - 主流平台（YouTube / Bilibili / 抖音 / TikTok / X）与通用嗅探的媒体下载与转文字 CLI，面向人与 AI agent
-stack: Go 1.27 + golang.org/x/sync（errgroup，download、frame、matroska、screen）+ golang.org/x/text v0.45.0（字幕文件的 GBK、Big5、韩日文解码，subtitle）+ spf13/cobra v1.10.2 与 spf13/pflag v1.0.9（命令树与 Tab 补全）+ ebitengine/purego v0.11.3（无 cgo 调用 macOS WebKit 与 Vision）+ 外部运行时 ffmpeg（合流、清单转存、取帧、转 WAV、探测本地文件）、bun/deno/node（YouTube 播放器挑战求解）与 whisper.cpp（语音转文字）
+stack: Go 1.27 + golang.org/x/sync（errgroup，download、frame、matroska、screen）+ golang.org/x/text v0.45.0（字幕文件的 GBK、Big5、韩日文解码，subtitle）+ spf13/cobra v1.10.2 与 spf13/pflag v1.0.9（命令树与 Tab 补全）+ ebitengine/purego v0.11.3（无 cgo 调用 macOS WebKit 与 Vision）+ 外部运行时 ffmpeg（合流、清单转存、取帧、转 WAV、探测本地文件）、bun/deno/node（YouTube 播放器挑战求解）、whisper.cpp（语音转文字）与 yt-dlp（可选，后备解析）
 directory:
   cmd/grab/: 进程入口，主线程交给 webkit，装配站点并转交 CLI
   internal/media/: 领域模型 Media/Format 与分类错误 Code，全仓唯一数据契约
@@ -7,6 +7,7 @@ directory:
   internal/sites/: 站点提取器（7 个子目录：all/、youtube/、bilibili/、douyin/、tiktok/、x/、generic/），一站一包，all/ 显式列出全部站点，彼此零依赖
   internal/httpx/: 唯一 HTTP 出口，共享 Cookie 罐、重试、请求日志
   internal/jsrt/: 外部 JS 运行时探测与执行
+  internal/ytdlp/: 后备解析，调用本机 yt-dlp（可选），实现 extractor.Backup；自研解析失效、站点不在支持之列或流地址反复 403 时启用
   internal/webkit/: 浏览器层：macOS 系统 WebKit 中打开页面执行脚本，实现 PageRunner；Main 接管主线程
   internal/cocoa/: 经 purego 调用 Objective-C 框架的共用小工具，webkit 与 ocr 共用
   internal/ocr/: 屏幕文字识别边界，当前实现 macOS Vision

@@ -24,6 +24,7 @@ import (
 	"github.com/no-today/grab/internal/jsrt"
 	"github.com/no-today/grab/internal/media"
 	"github.com/no-today/grab/internal/webkit"
+	"github.com/no-today/grab/internal/ytdlp"
 )
 
 // 退出码按错误分类区分，便于脚本判断是否值得重试。2 为用法错误。
@@ -90,6 +91,9 @@ func (g *globals) env(ctx context.Context) (extractor.Env, error) {
 	}
 	if p := webkit.Page(); p != nil {
 		env.Page = p
+	}
+	if t := ytdlp.Detect(g.proxy); t != nil {
+		env.Backup = t
 	}
 	return env, nil
 }

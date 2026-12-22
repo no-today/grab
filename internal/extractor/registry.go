@@ -1,14 +1,17 @@
 // extractor 模块的路由中枢。
-// 按给定顺序匹配站点解析器，未命中时交给兜底解析器。站点清单由 sites/all 显式给出。
+// 按给定顺序匹配站点解析器，未命中时交给兜底解析器；解析器失效时转给后备工具。站点清单由 sites/all 显式给出。
 package extractor
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/no-today/grab/internal/httpx"
 	"github.com/no-today/grab/internal/media"
 )
 
@@ -56,10 +59,58 @@ func (r *Registry) Extract(ctx context.Context, env Env, rawURL string) (*media.
 		return r.Extract(ctx, env, raw)
 	}
 	m, err := x.Extract(ctx, &env, u)
+	if err != nil && depth == 0 && env.Backup != nil && ctx.Err() == nil && r.backupHelps(x, err) {
+		var berr error
+		if m, berr = r.Backup(ctx, env, rawURL); berr == nil {
+			return m, nil
+		}
+		// 保留自研解析器的分类；后备也不认识这个网址时，它的说法没有新信息。
+		if media.CodeOf(berr) != media.ErrUnsupported {
+			err = fmt.Errorf("%w (%s also failed: %v)", err, env.Backup.Name(), berr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	if m.Site == "" {
+		m.Site = x.Name()
+	}
+	if m.PageURL == "" {
+		m.PageURL = u.String()
+	}
+	return m, nil
+}
+
+// backupHelps 判断换后备工具是否可能成功：解析器失效、缺运行时或原因不明时值得一试；
+// 内容不存在、要登录、限流、地区限制和断网，换工具结果也一样。
+func (r *Registry) backupHelps(x Extractor, err error) bool {
+	switch media.CodeOf(err) {
+	case media.ErrChanged, media.ErrNeedsRuntime, media.ErrUnsupported, "":
+		return true
+	case media.ErrNotFound:
+		// 兜底嗅探的 not_found 多指网页里没找到视频，但 HTTP 404 是网页本身不存在。
+		_, gone := errors.AsType[*httpx.StatusError](err)
+		return x == r.fallback && !gone
+	}
+	return false
+}
+
+// Backup 直接用后备工具解析 rawURL，供流地址反复被拒时换一条路取地址。没有后备时返回 needs_runtime。
+func (r *Registry) Backup(ctx context.Context, env Env, rawURL string) (*media.Media, error) {
+	if env.Backup == nil {
+		return nil, media.Errorf(media.ErrNeedsRuntime, "", "no backup extractor")
+	}
+	u, err := ParseURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	m, err := env.Backup.Extract(ctx, u.String(), env.Limit)
+	if err != nil {
+		return nil, err
+	}
+	m.Via = env.Backup.Name()
+	// 已支持的站点沿用自己的名字：缓存目录与断点都以站点名和 ID 识别同一视频。
+	if x := r.Find(u); x != nil && x != r.fallback {
 		m.Site = x.Name()
 	}
 	if m.PageURL == "" {
