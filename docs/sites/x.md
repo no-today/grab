@@ -1,8 +1,8 @@
 # X 下载方案
 
-> **一句话**：调用 X 官方嵌入组件（网站里嵌的推文卡片）使用的 syndication 接口，免登录拿到推文 JSON。视频是音画合一的 MP4 直链，直接下载，不需要 ffmpeg。
+> **一句话**：以网页访客身份调用 X 网页端自己用的 GraphQL 接口，免登录拿到推文 JSON。视频是音画合一的 MP4 直链，直接下载，不需要 ffmpeg。
 
-代码：`internal/sites/x/`（`x.go` 入口与解析，`token.go` 请求参数 token）。
+代码：`internal/sites/x/`（`x.go` 入口与解析，`api.go` 接口请求）。
 
 ## 1. 支持范围
 
@@ -29,20 +29,22 @@
 ```mermaid
 sequenceDiagram
     participant G as grab
-    participant S as cdn.syndication.twimg.com
+    participant A as api.x.com
+    participant S as x.com GraphQL
     participant V as video.twimg.com
-    G->>G: 从路径取推文 ID，算 token
-    G->>S: GET /tweet-result?id=ID&token=…&lang=en
-    S-->>G: 推文 JSON（正文、作者、mediaDetails）
-    G->>G: mediaDetails → Formats / Entries / Images
+    G->>A: POST /1.1/guest/activate.json
+    A-->>G: guest_token
+    G->>S: GET TweetResultByRestId（x-guest-token）
+    S-->>G: 推文 JSON（正文、作者、媒体列表）
+    G->>G: 媒体列表 → Formats / Entries / Images
     G->>V: 下载 MP4（支持分段与续传）
 ```
 
 ## 3. 关键步骤
 
-1. **请求推文**：`GET https://cdn.syndication.twimg.com/tweet-result?id=<ID>&token=<token>&lang=en`。无需 Cookie、Referer 或签名。
-   - token 照搬官方嵌入组件的算法：`(ID / 1e15 × π)` 转 36 进制，去掉 `0` 和小数点。接口目前不校验 token，带上是为了与官方请求一致。
-2. **判定媒体**：`mediaDetails` 是推文里的媒体列表，每项 `type` 为 `video`、`animated_gif` 或 `photo`。
+1. **请求推文**：先用网页端脚本里的公开 Bearer 常量领取访客令牌，再带着它请求 `TweetResultByRestId`。端点 ID 与 `features` 对齐 yt-dlp，缺项时接口报错。
+   - 两个请求都不带登录 Cookie：登录态与访客令牌混用会被拒。
+2. **判定媒体**：`legacy.extended_entities.media` 是推文里的媒体列表，每项 `type` 为 `video`、`animated_gif` 或 `photo`。
    - 链接指定了 `/video/N` 或 `/photo/N`：只取第 N 项。
    - 只有一个视频或 GIF：直接成为可下载的视频。
    - 多个视频：展开为条目，链接是 `.../status/<ID>/video/<N>`，之后逐个再解析。
@@ -68,20 +70,20 @@ sequenceDiagram
 
 ## 6. 鉴权与 Cookie
 
-不需要。syndication 接口只返回公开内容，grab 不对它发送登录态。
+不需要。接口只返回访客可见的内容，grab 不对它发送登录态。
 
 ## 7. 失败模式
 
 | Code（退出码） | 触发条件 | 用户该怎么做 |
 |---|---|---|
-| `not_found`（4） | 推文不存在或已删除（接口 404）；推文没有视频和图片；`/video/N` 超出媒体数 | 确认链接 |
-| `login_required`（5） | 接口返回 `TweetTombstone`：年龄限制或仅登录可见 | grab 目前无法下载 |
-| `site_changed`（8） | 视频项里没有任何可用的流 | 报告问题 |
+| `not_found`（4） | 推文不存在或已删除（应答里没有推文）；推文没有视频和图片；`/video/N` 超出媒体数 | 确认链接 |
+| `login_required`（5） | 接口答 `TweetTombstone` 或 `TweetUnavailable`：年龄限制、受保护账号 | grab 目前无法下载 |
+| `site_changed`（8） | 接口拒绝请求（400、403、404）或应答结构变了；视频项里没有可用的流 | 装上 yt-dlp 会自动改用它；仍失败则报告问题 |
 
 HTTP 状态码的通用分类见 [错误与退出码](../errors.md)。
 
 ## 8. 外部依赖与脆弱点
 
-- syndication 接口没有公开文档，X 可以随时收紧，比如开始校验 token、限流或下线。
-- 能拿到哪些推文取决于 X 对嵌入卡片的公开策略。敏感内容、受保护账号拿不到。
+- 接口没有公开文档，端点 ID、`features` 与 Bearer 常量都可能更换，更换时只需改 `api.go`。
+- 能拿到哪些推文取决于 X 对访客开放的范围。敏感内容、受保护账号拿不到。
 - 推测：频繁请求可能触发 429，按 `rate_limited`（6）处理。

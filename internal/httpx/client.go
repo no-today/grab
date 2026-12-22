@@ -39,9 +39,10 @@ type Options struct {
 }
 
 type Client struct {
-	hc  *http.Client
-	jar *cookiejar.Jar
-	log *slog.Logger
+	hc   *http.Client
+	anon *http.Client // 与 hc 共用连接，没有 Cookie 罐
+	jar  *cookiejar.Jar
+	log  *slog.Logger
 }
 
 func New(o Options) (*Client, error) {
@@ -66,7 +67,7 @@ func New(o Options) (*Client, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Client{hc: &http.Client{Transport: tr, Jar: jar}, jar: jar, log: log}, nil
+	return &Client{hc: &http.Client{Transport: tr, Jar: jar}, anon: &http.Client{Transport: tr}, jar: jar, log: log}, nil
 }
 
 // Req 描述一次请求。JSON 非空时序列化为请求体并设置 Content-Type。
@@ -76,6 +77,8 @@ type Req struct {
 	Header map[string]string
 	Body   []byte
 	JSON   any
+	// Anonymous 为真时不带也不保存 Cookie，用于与登录态冲突的访客接口。
+	Anonymous bool
 }
 
 // StatusError 表示站点以非 2xx 状态应答。
@@ -121,6 +124,10 @@ func (c *Client) Send(ctx context.Context, r Req) (*http.Response, error) {
 	if body != nil && r.Method == "" {
 		method = http.MethodPost
 	}
+	hc := c.hc
+	if r.Anonymous {
+		hc = c.anon
+	}
 	var last error
 	for attempt := range maxAttempts {
 		if attempt > 0 {
@@ -142,10 +149,10 @@ func (c *Client) Send(ctx context.Context, r Req) (*http.Response, error) {
 		for k, v := range r.Header {
 			req.Header.Set(k, v)
 		}
-		resp, err := c.hc.Do(req)
+		resp, err := hc.Do(req)
 		c.log.Debug("http", "method", method, "url", trimURL(r.URL), "range", req.Header.Get("Range"), "status", statusOf(resp), "err", err)
 		if err != nil {
-			last = err
+			last = withoutURL(err)
 			if ctx.Err() != nil || !retryable(err) {
 				break
 			}
@@ -222,11 +229,20 @@ func (c *Client) SetCookie(rawURL, name, value string) {
 	c.jar.SetCookies(u, []*http.Cookie{{Name: name, Value: value, Path: "/", Domain: u.Hostname()}})
 }
 
+// withoutURL 去掉 net/http 附在错误上的完整地址：流地址带签名和出口 IP，不该出现在报错里。
+func withoutURL(err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
+	}
+	return err
+}
+
+// retryable 认定超时与连接中断为暂时故障。io.EOF 是对方在应答之前就断开了连接。
 func retryable(err error) bool {
 	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 		return true
 	}
-	return errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "connection reset")
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "connection reset")
 }
 
 func statusOf(r *http.Response) int {

@@ -7,22 +7,6 @@ import (
 	"github.com/no-today/grab/internal/media"
 )
 
-// 期望值取自 node：((id/1e15)*Math.PI).toString(36).replace(/(0+|\.)/g, "")。
-func TestToken(t *testing.T) {
-	for id, want := range map[string]string{
-		"20":                  "6dq1a2xwd93",
-		"1585341984679469056": "3uchycv2wqc",
-		"1683920951807971329": "42y6zv7ufp",
-		"1519480761749016577": "3oll84aviox",
-		"1234567890123456789": "2zqic77uqyk",
-		"1000000000000000":    "353i5ab8p5f",
-	} {
-		if got := token(id); got != want {
-			t.Errorf("token(%s) = %s, want %s", id, got, want)
-		}
-	}
-}
-
 func decode(t *testing.T, s string) any {
 	t.Helper()
 	var v any
@@ -32,7 +16,7 @@ func decode(t *testing.T, s string) any {
 	return v
 }
 
-const video = `{"type":"video","media_url_https":"https://pbs.twimg.com/thumb.jpg","original_info":{"width":1920,"height":1080},
+const video = `{"type":"video","url":"https://t.co/D6","media_url_https":"https://pbs.twimg.com/thumb.jpg","original_info":{"width":1920,"height":1080},
  "video_info":{"duration_millis":9301,"variants":[
   {"content_type":"application/x-mpegURL","url":"https://video.twimg.com/pl/a.m3u8"},
   {"bitrate":256000,"content_type":"video/mp4","url":"https://video.twimg.com/vid/480x270/a.mp4?tag=14"},
@@ -48,9 +32,9 @@ func tweet(items ...string) string {
 		}
 		list += it
 	}
-	return `{"__typename":"Tweet","id_str":"158","created_at":"2022-10-26T18:45:58.000Z",
- "text":"Entering HQ https://t.co/D6","entities":{"media":[{"url":"https://t.co/D6"}]},
- "user":{"name":"Someone","screen_name":"some"},"mediaDetails":[` + list + `]}`
+	return `{"__typename":"Tweet","core":{"user_results":{"result":{"legacy":{"name":"Someone","screen_name":"some"}}}},
+ "legacy":{"id_str":"158","created_at":"Wed Oct 26 18:45:58 +0000 2022","full_text":"Q&amp;A https://t.co/D6",
+ "extended_entities":{"media":[` + list + `]}}}`
 }
 
 func TestSingleVideo(t *testing.T) {
@@ -58,7 +42,7 @@ func TestSingleVideo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "158" || m.Title != "Entering HQ" || m.Author != "Someone" || m.Published.Year() != 2022 {
+	if m.ID != "158" || m.Title != "Q&A" || m.Author != "Someone" || m.Published.Year() != 2022 {
 		t.Errorf("metadata: %+v", m)
 	}
 	if len(m.Formats) != 3 || m.Formats[2].ID != "mp4-1080" || m.Formats[2].Kind != media.AV || m.Formats[0].Protocol != media.HLS {
@@ -88,16 +72,32 @@ func TestPhotosBecomeImages(t *testing.T) {
 }
 
 func TestFailures(t *testing.T) {
-	cases := map[string]media.Code{
-		`{"__typename":"TweetTombstone","tombstone":{"text":{"text":"Age-restricted"}}}`: media.ErrLoginRequired,
-		tweet(): media.ErrNotFound,
-	}
-	for in, want := range cases {
-		if _, err := fromTweet(decode(t, in), 0); media.CodeOf(err) != want {
-			t.Errorf("%.40s: got %v, want %s", in, err, want)
-		}
+	if _, err := fromTweet(decode(t, tweet()), 0); media.CodeOf(err) != media.ErrNotFound {
+		t.Errorf("no media: %v", err)
 	}
 	if _, err := fromTweet(decode(t, tweet(video)), 2); media.CodeOf(err) != media.ErrNotFound {
 		t.Errorf("pick out of range: %v", err)
+	}
+}
+
+func TestUnwrap(t *testing.T) {
+	for in, want := range map[string]media.Code{
+		`{"data":{"tweetResult":{"result":` + tweet(video) + `}}}`:                                                     "",
+		`{"data":{"tweetResult":{"result":{"__typename":"TweetWithVisibilityResults","tweet":` + tweet(video) + `}}}}`: "",
+		`{"data":{"tweetResult":{}}}`: media.ErrNotFound,
+		`{"data":{"tweetResult":{"result":{"__typename":"TweetUnavailable","reason":"NsfwLoggedOut"}}}}`: media.ErrLoginRequired,
+		`{"data":{"tweetResult":{"result":{"__typename":"TweetUnavailable","reason":"Suspended"}}}}`:     media.ErrNotFound,
+		`{"data":{"tweetResult":{"result":{"__typename":"TweetTombstone"}}}}`:                            media.ErrLoginRequired,
+		`{"errors":[{"message":"features cannot be null"}]}`:                                             media.ErrChanged,
+	} {
+		tw, err := unwrap(decode(t, in))
+		if media.CodeOf(err) != want {
+			t.Errorf("%.80s: got %v, want %q", in, err, want)
+		}
+		if want == "" {
+			if m, err := fromTweet(tw, 0); err != nil || m.ID != "158" {
+				t.Errorf("%.80s: %+v %v", in, m, err)
+			}
+		}
 	}
 }

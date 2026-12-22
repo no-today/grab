@@ -1,10 +1,12 @@
 // x 模块入口：X（原 Twitter）的推文视频、GIF 与图片。
-// 经官方嵌入组件使用的 syndication 接口取推文 JSON，免登录；视频是音画合一的 MP4 直链，另附 HLS 清单。
+// 推文 JSON 由 api.go 以访客身份取得，免登录；视频是音画合一的 MP4 直链，另附 HLS 清单。
 package x
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"html"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -12,15 +14,11 @@ import (
 	"time"
 
 	"github.com/no-today/grab/internal/extractor"
-	"github.com/no-today/grab/internal/httpx"
 	"github.com/no-today/grab/internal/media"
 	"github.com/no-today/grab/internal/scrape"
 )
 
-const (
-	site = "X"
-	api  = "https://cdn.syndication.twimg.com/tweet-result"
-)
+const site = "X"
 
 // statusRe 匹配 /<用户>/status/<ID>、/i/status/<ID>、/i/web/status/<ID>，可带 /video/N 或 /photo/N 指定第几个媒体。
 var (
@@ -43,9 +41,12 @@ func (xsite) Extract(ctx context.Context, env *extractor.Env, u *url.URL) (*medi
 	m := statusRe.FindStringSubmatch(u.Path)
 	id := m[1]
 	pick, _ := strconv.Atoi(m[2]) // 0 表示未指定
-	q := url.Values{"id": {id}, "token": {token(id)}, "lang": {"en"}}
-	var tweet any
-	if err := env.HTTP.JSON(ctx, httpx.Req{URL: api + "?" + q.Encode()}, &tweet); err != nil {
+	resp, err := fetchTweet(ctx, env.HTTP, id)
+	if err != nil {
+		return nil, err
+	}
+	tweet, err := unwrap(resp)
+	if err != nil {
 		return nil, err
 	}
 	return fromTweet(tweet, pick)
@@ -54,23 +55,21 @@ func (xsite) Extract(ctx context.Context, env *extractor.Env, u *url.URL) (*medi
 // fromTweet 把推文转成 Media。pick 为 1 起的媒体序号，0 表示由媒体数量决定：
 // 一个视频或 GIF 直接成流；多个时展开为条目；只有图片时成图集。
 func fromTweet(tweet any, pick int) (*media.Media, error) {
-	if scrape.Str(tweet, "__typename") == "TweetTombstone" {
-		return nil, media.Errorf(media.ErrLoginRequired, site,
-			"X shows this post only to signed-in viewers, which grab does not support yet: %s", scrape.Str(tweet, "tombstone", "text", "text"))
-	}
-	id := scrape.Str(tweet, "id_str")
-	screen := scrape.Str(tweet, "user", "screen_name")
+	post := scrape.Get(tweet, "legacy")
+	user := scrape.Get(tweet, "core", "user_results", "result")
+	id := scrape.Str(post, "id_str")
+	screen := userField(user, "screen_name")
 	base := &media.Media{
 		Site:    site,
 		ID:      id,
-		Title:   title(tweet, screen),
-		Author:  scrape.Str(tweet, "user", "name"),
+		Title:   title(post, screen),
+		Author:  userField(user, "name"),
 		PageURL: "https://x.com/" + screen + "/status/" + id,
 	}
-	if t, err := time.Parse(time.RFC3339, scrape.Str(tweet, "created_at")); err == nil {
+	if t, err := time.Parse(time.RubyDate, scrape.Str(post, "created_at")); err == nil {
 		base.Published = t
 	}
-	items := scrape.List(tweet, "mediaDetails")
+	items := scrape.List(post, "extended_entities", "media")
 	if len(items) == 0 {
 		return nil, media.Errorf(media.ErrNotFound, site, "this post has no video or photo")
 	}
@@ -80,7 +79,7 @@ func fromTweet(tweet any, pick int) (*media.Media, error) {
 		}
 		return withItem(base, items[pick-1], pick, len(items) > 1)
 	}
-	var videos []int // mediaDetails 中视频与 GIF 的 1 起序号
+	var videos []int // 媒体列表中视频与 GIF 的 1 起序号
 	for i, it := range items {
 		if t := scrape.Str(it, "type"); t == "video" || t == "animated_gif" {
 			videos = append(videos, i+1)
@@ -159,13 +158,18 @@ func image(it any) media.Image {
 }
 
 // title 取推文正文，去掉指向媒体自身的 t.co 短链；正文为空时用作者名。
-func title(tweet any, screen string) string {
-	text := scrape.Str(tweet, "text")
-	for _, m := range scrape.List(tweet, "entities", "media") {
+func title(post any, screen string) string {
+	text := html.UnescapeString(scrape.Str(post, "full_text"))
+	for _, m := range scrape.List(post, "extended_entities", "media") {
 		text = strings.ReplaceAll(text, scrape.Str(m, "url"), "")
 	}
 	if text = strings.TrimSpace(text); text != "" {
 		return text
 	}
 	return "Post by @" + screen
+}
+
+// userField 读取作者字段：X 正把它们从 legacy 迁到 core，两处都看。
+func userField(user any, key string) string {
+	return cmp.Or(scrape.Str(user, "legacy", key), scrape.Str(user, "core", key))
 }

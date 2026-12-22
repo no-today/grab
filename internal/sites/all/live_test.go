@@ -49,6 +49,7 @@ var samples = []sample{
 	{name: "Douyin/video", url: "https://www.douyin.com/video/6961737553342991651"},
 	{name: "TikTok/video", url: "https://www.tiktok.com/@scout2015/video/6718335390845095173"},
 	{name: "X/video", url: "https://x.com/elonmusk/status/1585341984679469056"},
+	{name: "X/videos", url: "https://x.com/UltimaShadowX/status/1577719286659006464", list: true},
 	{name: "Generic/page", url: "https://www.w3schools.com/html/html5_video.asp"},
 }
 
