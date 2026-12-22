@@ -78,7 +78,7 @@ func (r *runner) run(ctx context.Context, urls []string, fn each) error {
 		n++
 		var rec any
 		if err == nil {
-			rec, err = r.process(ctx, env, raw, m, fn)
+			rec, err = withRenewal(ctx, r.reg, env, raw, m, r.bar, func(m *media.Media) (any, error) { return fn(ctx, m) })
 		}
 		r.bar.finish()
 		if err != nil {
@@ -111,32 +111,32 @@ func (r *runner) run(ctx context.Context, urls []string, fn each) error {
 // linkRenewals 是流地址被拒后重新解析的次数上限；站点真的不给时再多也没用，还会招来风控。
 const linkRenewals = 2
 
-// process 处理一条 Media。流地址有时效，有的还绑定出口 IP，下到一半也可能被 403 拒绝，
+// withRenewal 对 m 执行 fn。流地址有时效，有的还绑定出口 IP，用到一半也可能被 403 拒绝，
 // 换新地址即可恢复：重新解析后再做一遍，已完成的文件跳过，未完成的从断点继续。
-func (r *runner) process(ctx context.Context, env extractor.Env, raw string, m *media.Media, fn each) (any, error) {
+func withRenewal[T any](ctx context.Context, reg *extractor.Registry, env extractor.Env, raw string, m *media.Media, bar *progress, fn func(*media.Media) (T, error)) (T, error) {
 	for renewed := 0; ; renewed++ {
-		r.bar.start(m.Title)
-		rec, err := fn(ctx, m)
+		bar.start(m.Title)
+		out, err := fn(m)
 		refused, ok := errors.AsType[*httpx.StatusError](err)
 		if !ok || refused.Status != http.StatusForbidden || renewed == linkRenewals || ctx.Err() != nil {
-			return rec, err
+			return out, err
 		}
-		r.bar.note("%s", helpText("下载地址被拒（HTTP 403），正在重新获取", "download link refused (HTTP 403), getting a new one"))
-		if m, err = r.renew(ctx, env, raw, renewed+1 == linkRenewals); err != nil {
-			return nil, err
+		bar.note("%s", helpText("视频地址被拒（HTTP 403），正在重新获取", "video link refused (HTTP 403), getting a new one"))
+		if m, err = renew(ctx, reg, env, raw, renewed+1 == linkRenewals); err != nil {
+			return out, err
 		}
+		bar.via(m)
 	}
 }
 
 // renew 重新解析链接。最后一次改用后备工具，换一种客户端身份取地址；没有后备或它失败时仍用原解析器。
-func (r *runner) renew(ctx context.Context, env extractor.Env, raw string, last bool) (*media.Media, error) {
+func renew(ctx context.Context, reg *extractor.Registry, env extractor.Env, raw string, last bool) (*media.Media, error) {
 	if last && env.Backup != nil {
-		if m, err := r.reg.Backup(ctx, env, raw); err == nil {
-			r.bar.via(m)
+		if m, err := reg.Backup(ctx, env, raw); err == nil {
 			return m, nil
 		}
 	}
-	return r.open(ctx, env, raw)
+	return reg.Extract(ctx, env, raw)
 }
 
 func (r *runner) open(ctx context.Context, env extractor.Env, raw string) (*media.Media, error) {

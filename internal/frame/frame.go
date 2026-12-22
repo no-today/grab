@@ -49,11 +49,11 @@ func (s *Source) Close() {
 	}
 }
 
-// upstream 给 ffmpeg 的报错补上转发器看到的上游原因（如 HTTP 403）。
+// upstream 给 ffmpeg 的报错补上转发器看到的上游原因（如 HTTP 403）；原因留在错误链上，调用方据此换新地址。
 func (s *Source) upstream(err error) error {
 	if s.relay != nil {
 		if cause := s.relay.failure(); cause != nil {
-			return fmt.Errorf("%w (upstream: %v)", err, cause)
+			return fmt.Errorf("%w (upstream: %w)", err, cause)
 		}
 	}
 	return err

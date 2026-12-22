@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/no-today/grab/internal/download"
+	"github.com/no-today/grab/internal/extractor"
 	"github.com/no-today/grab/internal/frame"
 	"github.com/no-today/grab/internal/httpx"
 	"github.com/no-today/grab/internal/media"
@@ -105,7 +106,6 @@ func runFrame(ctx context.Context, g *globals, o frameOptions, arg string, stdou
 	if err != nil {
 		return err
 	}
-	cols, rows := plan.cols, plan.rows
 	if o.size < 64 {
 		return fmt.Errorf(helpText("%w: --size 至少为 64 像素", "%w: --size must be at least 64 pixels"), errUsage)
 	}
@@ -115,6 +115,22 @@ func runFrame(ctx context.Context, g *globals, o frameOptions, arg string, stdou
 	if err != nil {
 		return err
 	}
+	if v.file != "" {
+		return takeFrames(ctx, g, o, plan, v, bar, stdout)
+	}
+	_, err = withRenewal(ctx, g.reg, v.env, arg, v.m, bar, func(m *media.Media) (struct{}, error) {
+		v, err := videoOf(v.env.HTTP, m, o.dir, bar)
+		if err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, takeFrames(ctx, g, o, plan, v, bar, stdout)
+	})
+	return err
+}
+
+// takeFrames 从 v 取帧并输出结果；全部取到后才写 stdout，失败可整体重来，已有的帧直接复用。
+func takeFrames(ctx context.Context, g *globals, o frameOptions, plan framePlan, v *video, bar *progress, stdout io.Writer) error {
+	cols, rows := plan.cols, plan.rows
 	cell := cellSize(o.size, cols, rows)
 	src, err := v.open(ctx, cell)
 	if err != nil {
@@ -200,7 +216,8 @@ type video struct {
 	file string // 本地文件；为空时取 m 的远程流
 	m    *media.Media
 	http *httpx.Client
-	dir  string // 成品与检测结果的目录
+	env  extractor.Env // 重新解析链接用；仅由链接参数打开时有值
+	dir  string        // 成品与检测结果的目录
 }
 
 // resolveVideo 按 本地文件参数 → 已下载文件 → 远程流 的顺序确定取帧对象。
@@ -229,7 +246,12 @@ func resolveVideo(ctx context.Context, g *globals, arg, dir string, bar *progres
 	}
 	bar.start(m.Title)
 	bar.via(m)
-	return videoOf(env.HTTP, m, dir, bar)
+	v, err := videoOf(env.HTTP, m, dir, bar)
+	if err != nil {
+		return nil, err
+	}
+	v.env = env
+	return v, nil
 }
 
 // localVideo 以内容标识 id 定缓存目录，text 与 frame 对同一文件共用检测结果。
